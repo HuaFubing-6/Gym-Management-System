@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}意见反馈{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">FEEDBACK · 意见反馈</span>
+        <h1 class="page-title">意见反馈</h1>
+        <p class="page-sub">
+            {% if can_manage %}管理员在这里查看所有人的反馈，回复后自动标记「已处理」
+            {% else %}你提交的反馈只有管理员能看到，处理结果会回复在这里{% endif %}
+        </p>
+    </div>
+    <div class="toolbar">
+        <form id="search-form" autocomplete="off">
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input name="kw" id="kw" value="{{ kw }}" placeholder="搜索标题 / 内容">
+                <button class="btn btn-ghost btn-sm" type="submit">搜索</button>
+            </div>
+        </form>
+        <button class="btn btn-primary" data-action="create">＋ 发表反馈</button>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <span class="panel-title">反馈列表</span>
+        <span class="cell-muted">共 <b id="total-count">{{ pager.total }}</b> 条</span>
+    </div>
+
+    <div class="fb-list" id="fb-list">
+        {% for r in rows %}
+            <article class="fb-item">
+                <div class="fb-head">
+                    <span class="tag tag-level">{{ r.type_display }}</span>
+                    <span class="tag tag-{% if r.status == 'resolved' %}finished{% else %}booked{% endif %}">{{ r.status_display }}</span>
+                    <h3 class="fb-title">{{ r.title }}</h3>
+                </div>
+                <p class="fb-text">{{ r.content }}</p>
+                {% if r.reply %}
+                    <div class="fb-reply"><b>管理员回复：</b>{{ r.reply }}</div>
+                {% endif %}
+                <div class="fb-meta">
+                    <span>{{ r.created_by }} · {{ r.created_at }}{% if r.contact %} · 联系方式 {{ r.contact }}{% endif %}</span>
+                    {% if can_manage %}
+                        <span class="news-actions">
+                            <button class="link-btn" data-reply-id="{{ r.id }}" data-title="{{ r.title }}">回复 / 处理</button>
+                            <button class="link-btn danger" data-del-id="{{ r.id }}" data-name="{{ r.title }}">删除</button>
+                        </span>
+                    {% endif %}
+                </div>
+            </article>
+        {% endfor %}
+    </div>
+
+    <div class="empty" id="empty-state" {% if rows %}style="display:none"{% endif %}>
+        <span class="empty-icon">💬</span>
+        <p>还没有反馈</p>
+        <p>{% if can_manage %}等教练和学员提交后，会显示在这里{% else %}点右上角「发表反馈」，说说你的建议{% endif %}</p>
+    </div>
+    {% include "partials/pager.html" with pager=pager %}
+</div>
+
+<div class="modal" id="form-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3 id="modal-title">发表反馈</h3>
+                <p>三种角色都能提交，提交后由管理员统一处理并回复</p>
+            </div>
+            <button type="button" class="modal-close" data-close>×</button>
+        </div>
+        <form id="entity-form" autocomplete="off">
+            {% csrf_token %}
+            <input type="hidden" name="id">
+            <div class="modal-body">
+                <div class="form-grid">
+                    {% include "partials/form_fields.html" with form=form %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-close>取消</button>
+                <button type="submit" class="btn btn-primary">提交反馈</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if can_manage %}
+<div class="modal modal-sm" id="reply-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3>回复反馈</h3>
+                <p id="reply-sub">回复后这条反馈会标记为「已处理」</p>
+            </div>
+            <button type="button" class="modal-close" data-modal-close>×</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="reply-id">
+            <div class="field field-full">
+                <label class="form-label">回复内容<i>*</i></label>
+                <textarea class="form-input" id="reply-text" rows="4" placeholder="如：已记录，下周开始增加周三晚课程"></textarea>
+                <em class="field-error" id="reply-error"></em>
+            </div>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+            <button type="button" class="btn btn-primary" id="reply-ok">回复并标记已处理</button>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const canManage = {{ can_manage|yesno:"true,false" }};
+        const list = document.getElementById('fb-list');
+        const emptyState = document.getElementById('empty-state');
+        const totalCount = document.getElementById('total-count');
+        const kwInput = document.getElementById('kw');
+        const pagerBox = document.getElementById('pager');
+        const form = document.getElementById('entity-form');
+        const modal = document.getElementById('form-modal');
+        let cache = [];
+
+        function itemHtml(r) {
+            const reply = r.reply ? '<div class="fb-reply"><b>管理员回复：</b>' + FP.escape(r.reply) + '</div>' : '';
+            const statusCls = r.status === 'resolved' ? 'tag-finished' : 'tag-booked';
+            const adminBtns = canManage
+                ? '<span class="news-actions">' +
+                  '<button class="link-btn" data-reply-id="' + r.id + '" data-title="' + FP.escape(r.title) + '">回复 / 处理</button>' +
+                  '<button class="link-btn danger" data-del-id="' + r.id + '" data-name="' + FP.escape(r.title) + '">删除</button>' +
+                  '</span>'
+                : '';
+            const contact = r.contact ? ' · 联系方式 ' + FP.escape(r.contact) : '';
+            return '<article class="fb-item">' +
+                '<div class="fb-head"><span class="tag tag-level">' + FP.escape(r.type_display) + '</span>' +
+                '<span class="tag ' + statusCls + '">' + FP.escape(r.status_display) + '</span>' +
+                '<h3 class="fb-title">' + FP.escape(r.title) + '</h3></div>' +
+                '<p class="fb-text">' + FP.escape(r.content) + '</p>' + reply +
+                '<div class="fb-meta"><span>' + FP.escape(r.created_by) + ' · ' + FP.escape(r.created_at) + contact + '</span>' + adminBtns + '</div>' +
+                '</article>';
+        }
+
+        function paint(rows) {
+            cache = rows;
+            list.innerHTML = rows.map(itemHtml).join('');
+            if (emptyState) emptyState.style.display = rows.length ? 'none' : 'flex';
+        }
+
+        async function load(page) {
+            const url = '/feedback/api/list/?page=' + (page || 1) + '&kw=' + encodeURIComponent(kwInput.value.trim());
+            const res = await FP.request(url);
+            if (!res.status) { FP.toast(res.error || '加载失败', 'err'); return; }
+            paint(res.data.rows);
+            if (totalCount) totalCount.textContent = res.data.pager.total;
+            if (pagerBox) FP.renderPager(pagerBox, res.data.pager, load);
+        }
+
+        document.getElementById('search-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            load(1);
+        });
+
+        document.querySelector('[data-action="create"]').addEventListener('click', function () {
+            FP.clearErrors(form);
+            FP.resetForm(form);
+            document.getElementById('modal-title').textContent = '发表反馈';
+            FP.openModal(modal);
+        });
+
+        form.addEventListener('submit', function (event) {
+            event.preventDefault();
+            FP.submitForm(form, '/feedback/api/save/', function () {
+                FP.toast('反馈已提交，管理员处理后会在列表里回复', 'ok');
+                FP.closeModal(modal);
+                load(1);
+            });
+        });
+
+        if (canManage) {
+            const replyModal = document.getElementById('reply-modal');
+            list.addEventListener('click', function (event) {
+                const replyBtn = event.target.closest('[data-reply-id]');
+                if (replyBtn) {
+                    document.getElementById('reply-id').value = replyBtn.dataset.replyId;
+                    document.getElementById('reply-sub').textContent = '针对「' + replyBtn.dataset.title + '」，回复后状态变为「已处理」';
+                    document.getElementById('reply-text').value = '';
+                    document.getElementById('reply-error').textContent = '';
+                    FP.openModal(replyModal);
+                    return;
+                }
+                const delBtn = event.target.closest('[data-del-id]');
+                if (delBtn) {
+                    FP.confirm('删除反馈', '确认删除「' + delBtn.dataset.name + '」？', async function () {
+                        const fd = new FormData();
+                        fd.append('id', delBtn.dataset.delId);
+                        const res = await FP.request('/feedback/api/delete/', { method: 'POST', data: fd });
+                        if (res.status) { FP.toast('已删除', 'ok'); load(1); } else { throw new Error(res.error); }
+                    });
+                }
+            });
+
+            document.getElementById('reply-ok').addEventListener('click', async function () {
+                const input = document.getElementById('reply-text');
+                const tip = document.getElementById('reply-error');
+                const reply = input.value.trim();
+                if (reply.length < 2) {
+                    tip.textContent = '回复内容至少写 2 个字';
+                    input.classList.add('invalid');
+                    input.focus();
+                    return;
+                }
+                const fd = new FormData();
+                fd.append('id', document.getElementById('reply-id').value);
+                fd.append('reply', reply);
+                const res = await FP.request('/feedback/api/reply/', { method: 'POST', data: fd });
+                if (res.status) {
+                    FP.toast('已回复并标记为「已处理」', 'ok');
+                    FP.closeModal(replyModal);
+                    load(1);
+                } else {
+                    tip.textContent = res.error || '回复失败';
+                }
+            });
+        }
+
+        load({{ pager.number }});
+    })();
+</script>
+{% endblock %}

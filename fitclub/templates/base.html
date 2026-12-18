@@ -1,0 +1,199 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}FitPulse{% endblock %} · 健身课程预约系统</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff6a2b'/%3E%3Cpath d='M8 13h2v6H8zM11 10h3v12h-3zM18 10h3v12h-3zM22 13h2v6h-2zM14 15h4v2h-4z' fill='%23fff'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261126i">
+</head>
+<body>
+<div style="display:none">{% csrf_token %}</div>
+
+<header class="topbar">
+    <a class="brand" href="/">
+        <span class="brand-mark">
+            <svg viewBox="0 0 24 24">
+                <g fill="#fff">
+                    <rect x="2" y="8.5" width="2.6" height="7" rx="1.2"/>
+                    <rect x="5.8" y="5.5" width="3" height="13" rx="1.3"/>
+                    <rect x="15.2" y="5.5" width="3" height="13" rx="1.3"/>
+                    <rect x="19.4" y="8.5" width="2.6" height="7" rx="1.2"/>
+                    <rect x="9" y="11" width="6" height="2" rx="1"/>
+                </g>
+            </svg>
+        </span>
+        <div>
+            <span class="brand-name">FIT<span>PULSE</span></span>
+            <span class="brand-sub">COURSE BOOKING</span>
+        </div>
+    </a>
+
+    <nav class="nav">
+        <a class="nav-link {% if active == 'dashboard' %}active{% endif %}" href="/">首页看板</a>
+
+        <div class="dropdown">
+            <a class="nav-link dropdown-toggle {% if active == 'category' or active == 'coach' or active == 'course' %}active{% endif %}" href="#">课程业务</a>
+            <div class="dropdown-menu">
+                <a href="/course/"><em>📚</em>课程档案</a>
+                {% if can_manage %}
+                    <a href="/coach/"><em>🧑‍🏫</em>教练团队</a>
+                    <a href="/category/"><em>🏷️</em>课程分类</a>
+                {% endif %}
+            </div>
+        </div>
+
+        <a class="nav-link {% if active == 'booking' %}active{% endif %}" href="/booking/">预约管理</a>
+        <div class="dropdown">
+            <a class="nav-link dropdown-toggle {% if active == 'news' or active == 'feedback' %}active{% endif %}" href="#">社区互动</a>
+            <div class="dropdown-menu">
+                <a href="/news/"><em>📣</em>俱乐部动态</a>
+                <a href="/feedback/"><em>💬</em>意见反馈</a>
+            </div>
+        </div>
+        {% if can_manage %}
+            <a class="nav-link {% if active == 'member' %}active{% endif %}" href="/member/">学员管理</a>
+        {% endif %}
+        {% if can_manage or is_coach %}
+            <a class="nav-link {% if active == 'stats' %}active{% endif %}" href="/stats/">数据洞察</a>
+        {% endif %}
+        {% if can_manage %}
+            <a class="nav-link {% if active == 'import' %}active{% endif %}" href="/import/">批量导入</a>
+            <a class="nav-link {% if active == 'log' %}active{% endif %}" href="/logs/">操作日志</a>
+        {% endif %}
+    </nav>
+
+    <div class="topbar-user">
+        <div class="dropdown user-dropdown">
+            <a class="user-chip dropdown-toggle" href="#" title="账号操作">
+                <span class="avatar-dot">{{ display_name|slice:":1"|upper }}</span>
+                <div class="user-meta">
+                    <b>{{ display_name }}</b>
+                    <i>{{ role_label }}</i>
+                </div>
+            </a>
+            <div class="dropdown-menu user-menu">
+                <div class="menu-account">当前账号：<b>{{ display_name }}</b> · {{ role_label }}</div>
+                <a href="#" data-switch-open><em>⇄</em>切换账号</a>
+                <a href="/logout/"><em>⏻</em>退出登录</a>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main class="page">
+    {% block content %}{% endblock %}
+</main>
+
+<div class="toast-wrap" id="toast-wrap"></div>
+
+<!-- 通用确认弹窗 -->
+<div class="modal modal-sm" id="confirm-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <h3 class="confirm-title">请确认</h3>
+            <button type="button" class="modal-close" data-modal-close>×</button>
+        </div>
+        <div class="modal-body">
+            <p class="confirm-text" style="color:var(--muted);line-height:1.8;margin:6px 0 8px"></p>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+            <button type="button" class="btn btn-danger confirm-ok">确认删除</button>
+        </div>
+    </div>
+</div>
+
+<!-- 切换账号弹窗 -->
+<div class="modal modal-sm" id="switch-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3>切换账号</h3>
+                <p>校验新账号密码后替换当前会话，操作权限随新账号变化</p>
+            </div>
+            <button type="button" class="modal-close" data-modal-close>×</button>
+        </div>
+        <form id="switch-form" autocomplete="off">
+            {% csrf_token %}
+            <div class="modal-body">
+                <div class="field field-full">
+                    <label class="form-label">用户名<i>*</i></label>
+                    <input class="form-input" name="username" id="switch-username" maxlength="30" placeholder="要切换到的账号">
+                    <em class="field-error" data-error-for="username"></em>
+                </div>
+                <div class="field field-full">
+                    <label class="form-label">密码<i>*</i></label>
+                    <input class="form-input" type="password" name="password" id="switch-password" placeholder="该账号的登录密码">
+                    <em class="field-error" data-error-for="password"></em>
+                </div>
+                <div class="switch-quick">
+                    <span>演示账号：</span>
+                    <button type="button" class="chip-btn" data-fill-user="盖亚">盖亚（管理员）</button>
+                    <button type="button" class="chip-btn" data-fill-user="胡泰华">胡泰华（教练）</button>
+                    <button type="button" class="chip-btn" data-fill-user="奶龙">奶龙（学员）</button>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+                <button type="submit" class="btn btn-primary">切换并重新登录</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/app.js' %}?v=20261126i"></script>
+<script>
+    (function () {
+        const modal = document.getElementById('switch-modal');
+        const form = document.getElementById('switch-form');
+        const userInput = document.getElementById('switch-username');
+
+        document.querySelectorAll('[data-switch-open]').forEach(function (btn) {
+            btn.addEventListener('click', function (event) {
+                event.preventDefault();
+                form.reset();
+                FP.clearErrors(form);
+                FP.openModal(modal);
+                setTimeout(function () { userInput.focus(); }, 60);
+            });
+        });
+
+        document.querySelectorAll('[data-fill-user]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                userInput.value = btn.dataset.fillUser;
+                document.getElementById('switch-password').focus();
+            });
+        });
+
+        form.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            const btn = form.querySelector('[type="submit"]');
+            btn.disabled = true;
+            const oldText = btn.textContent;
+            btn.textContent = '切换中…';
+            try {
+                const res = await FP.request('/account/switch/api/', { method: 'POST', data: new FormData(form) });
+                if (res.status) {
+                    FP.toast('已切换为「' + res.data.name + '」', 'ok');
+                    setTimeout(function () { window.location.reload(); }, 700);
+                } else if (typeof res.error === 'object') {
+                    FP.showErrors(form, res.error);
+                } else {
+                    FP.toast(res.error || '切换失败', 'err');
+                }
+            } catch (e) {
+                if (e.message !== 'need_login') FP.toast(e.message || '网络异常', 'err');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = oldText;
+            }
+        });
+    })();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
+
+

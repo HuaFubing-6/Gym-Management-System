@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.iml
+
+# 运行产物
+*.pyc
+*.pyo
+celerybeat-schedule

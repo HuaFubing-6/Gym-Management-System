@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}课程分类{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">BASE DATA · 基础数据 01</span>
+        <h1 class="page-title">课程分类</h1>
+        <p class="page-sub">课程标签体系：瑜伽、力量、有氧、搏击……分类决定统计口径</p>
+    </div>
+    <div class="toolbar">
+        <form id="search-form" autocomplete="off">
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input name="kw" id="kw" value="{{ kw }}" placeholder="搜索分类名称 / 备注">
+                <button class="btn btn-ghost btn-sm" type="submit" data-search-btn>搜索</button>
+            </div>
+        </form>
+        {% if can_manage %}
+            {% if can_manage %}<a class="btn btn-ghost" href="/export/category/">导出 Excel</a>{% endif %}
+            <button class="btn btn-primary" data-action="create">＋ 新增分类</button>
+        {% else %}
+            <span class="tag tag-off">只读模式</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <span class="panel-title">分类列表</span>
+        <span class="cell-muted">共 <b id="total-count">{{ pager.total }}</b> 条 · 点击操作按钮弹窗编辑</span>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th style="width:70px">图标</th>
+                <th>分类名称</th>
+                <th style="width:90px">排序</th>
+                <th style="width:110px">关联课程</th>
+                <th>备注</th>
+                <th style="width:150px">创建时间</th>
+                <th style="width:140px">操作</th>
+            </tr>
+            </thead>
+            <tbody id="rows">
+            {% for r in rows %}
+                <tr>
+                    <td><span style="font-size:20px">{{ r.icon }}</span></td>
+                    <td class="cell-strong">{{ r.name }}</td>
+                    <td class="cell-num cell-muted">{{ r.sort }}</td>
+                    <td><span class="tag tag-level">{{ r.course_count }} 门</span></td>
+                    <td class="cell-muted">{{ r.remark|default:"—" }}</td>
+                    <td class="cell-muted cell-num">{{ r.created_at }}</td>
+                    <td>
+                        <div class="row-actions">
+                            {% if can_manage %}
+                                <button class="link-btn" data-action="edit" data-id="{{ r.id }}">编辑</button>
+                                <button class="link-btn danger" data-action="del" data-id="{{ r.id }}" data-name="{{ r.name }}">删除</button>
+                            {% else %}
+                                <span class="cell-muted">只读</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="empty" id="empty-state" {% if rows %}style="display:none"{% endif %}>
+        <span class="empty-icon">🏷️</span>
+        <p>暂无课程分类</p>
+        <p>点击右上角「新增分类」创建第一条</p>
+    </div>
+    {% include "partials/pager.html" with pager=pager %}
+</div>
+
+<!-- 新增 / 编辑 共用弹窗 -->
+<div class="modal" id="form-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3 id="modal-title">新增分类</h3>
+                <p>所有字段通过 ModelForm 后端校验，保存后列表局部刷新</p>
+            </div>
+            <button type="button" class="modal-close" data-close>×</button>
+        </div>
+        <form id="entity-form" autocomplete="off">
+            {% csrf_token %}
+            <input type="hidden" name="id">
+            <div class="modal-body">
+                <div class="form-grid">
+                    {% include "partials/form_fields.html" with form=form %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-close>取消</button>
+                <button type="submit" class="btn btn-primary">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        function buildRow(r) {
+            return '<tr>' +
+                '<td><span style="font-size:20px">' + FP.escape(r.icon) + '</span></td>' +
+                '<td class="cell-strong">' + FP.escape(r.name) + '</td>' +
+                '<td class="cell-num cell-muted">' + r.sort + '</td>' +
+                '<td><span class="tag tag-level">' + r.course_count + ' 门</span></td>' +
+                '<td class="cell-muted">' + (r.remark ? FP.escape(r.remark) : '—') + '</td>' +
+                '<td class="cell-muted cell-num">' + FP.escape(r.created_at) + '</td>' +
+                '<td><div class="row-actions">' +
+                '{% if can_manage %}' +
+                '<button class="link-btn" data-action="edit" data-id="' + r.id + '">编辑</button>' +
+                '<button class="link-btn danger" data-action="del" data-id="' + r.id + '" data-name="' + FP.escape(r.name) + '">删除</button>' +
+                '{% else %}<span class="cell-muted">只读</span>{% endif %}' +
+                '</div></td></tr>';
+        }
+
+        FP.listController({
+            entity: '分类',
+            listUrl: '/category/api/list/',
+            saveUrl: '/category/api/save/',
+            deleteUrl: '/category/api/delete/',
+            detailUrl: '/category/api/detail/',
+            formEl: 'entity-form',
+            modalEl: 'form-modal',
+            titleEl: 'modal-title',
+            tbodyEl: 'rows',
+            pagerEl: 'pager',
+            emptyEl: 'empty-state',
+            countEl: 'total-count',
+            searchEl: 'kw',
+            buildRow: buildRow
+        });
+    })();
+</script>
+{% endblock %}

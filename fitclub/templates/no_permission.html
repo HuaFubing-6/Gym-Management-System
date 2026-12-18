@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}无访问权限{% endblock %}
+
+{% block content %}
+<div class="page">
+    <div class="panel" style="padding:56px 40px;text-align:center">
+        <div style="font-size:40px;line-height:1;margin-bottom:16px">🔒</div>
+        <h2 style="margin-bottom:10px">没有访问权限</h2>
+        <p style="color:var(--muted);line-height:1.9">
+            「{{ need|default:"该页面" }}」仅管理员账号可访问。<br>
+            当前登录账号为 <b>{{ display_name }}</b>（{{ role_label }}）。
+        </p>
+        <p style="margin-top:22px">
+            <a class="btn btn-primary" href="/">返回首页看板</a>
+        </p>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}数据洞察{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">INSIGHT · 数据统计</span>
+        <h1 class="page-title">数据洞察</h1>
+        <p class="page-sub">ECharts 离线渲染 · 数据来自 MySQL 真实聚合查询，非静态假数据</p>
+    </div>
+    <div class="toolbar">
+        <div class="range-tabs">
+            <button class="range-tab current" data-days="7">近 7 天</button>
+            <button class="range-tab" data-days="14">近 14 天</button>
+            <button class="range-tab" data-days="30">近 30 天</button>
+        </div>
+    </div>
+</div>
+
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-label">课程总数</span>
+        <div class="stat-value" id="kpi-course">—</div>
+        <div class="stat-foot">全部分类下的课程</div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">预约总量</span>
+        <div class="stat-value" id="kpi-booking">—</div>
+        <div class="stat-foot">含全部状态</div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">在职教练</span>
+        <div class="stat-value" id="kpi-coach">—</div>
+        <div class="stat-foot">is_active = True</div>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">今日新增预约</span>
+        <div class="stat-value" id="kpi-today">—</div>
+        <div class="stat-foot">按登记时间统计</div>
+    </div>
+</div>
+
+<div class="charts-grid" style="margin-bottom:18px">
+    <div class="panel">
+        <div class="chart-panel">
+            <h3>分类课程量与预约量</h3>
+            <p>柱状图 · 点击柱子可联动到该分类的课程列表</p>
+            <div class="chart chart-wide" id="chart-bar"></div>
+        </div>
+    </div>
+    <div class="panel">
+        <div class="chart-panel">
+            <h3>预约状态占比</h3>
+            <p>环形饼图 · 统计各状态预约数量</p>
+            <div class="chart chart-wide" id="chart-pie"></div>
+        </div>
+    </div>
+</div>
+
+<div class="panel" style="margin-bottom:18px">
+    <div class="chart-panel">
+        <h3>教练课程量与预约量</h3>
+        <p>横向条形图 · 按教练真实聚合，点击条子可查看该教练的课程</p>
+        <div class="chart" id="chart-coach"></div>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="chart-panel">
+        <h3>预约趋势</h3>
+        <p>折线图 · 按上课日期聚合，切换右上角时间范围查看不同窗口</p>
+        <div class="chart" id="chart-line"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/echarts.min.js' %}"></script>
+<script>
+    (function () {
+        const charts = {};
+        const axisStyle = {
+            axisLine: { lineStyle: { color: 'rgba(255,255,255,.14)' } },
+            axisLabel: { color: '#8d95a8', fontSize: 11 },
+            splitLine: { lineStyle: { color: 'rgba(255,255,255,.06)' } }
+        };
+
+        function initChart(id) {
+            if (!charts[id]) charts[id] = echarts.init(document.getElementById(id));
+            return charts[id];
+        }
+
+        function renderBar(data) {
+            const chart = initChart('chart-bar');
+            chart.setOption({
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    backgroundColor: '#1b2029',
+                    borderColor: 'rgba(255,255,255,.16)',
+                    textStyle: { color: '#e9edf5', fontSize: 12 }
+                },
+                legend: { textStyle: { color: '#8d95a8' }, top: 0, itemWidth: 10, itemHeight: 10 },
+                grid: { left: 8, right: 16, top: 44, bottom: 8, containLabel: true },
+                xAxis: Object.assign({ type: 'category', data: data.categories }, axisStyle),
+                yAxis: Object.assign({ type: 'value' }, axisStyle),
+                series: [
+                    {
+                        name: '课程数', type: 'bar', barWidth: 14, itemStyle: {
+                            borderRadius: [6, 6, 0, 0],
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: '#ff9a5a' }, { offset: 1, color: '#ff4b3e' }
+                            ])
+                        }, data: data.courses
+                    },
+                    {
+                        name: '预约数', type: 'bar', barWidth: 14, itemStyle: {
+                            borderRadius: [6, 6, 0, 0],
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: '#e4ff8a' }, { offset: 1, color: '#a8e63b' }
+                            ])
+                        }, data: data.bookings
+                    }
+                ]
+            }, true);
+            chart.off('click');
+            chart.on('click', function (params) {
+                const index = params.dataIndex;
+                const id = data.ids[index];
+                if (id) window.location.href = '/course/?category=' + id;
+            });
+        }
+
+        function renderLine(data) {
+            const chart = initChart('chart-line');
+            chart.setOption({
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis', backgroundColor: '#1b2029',
+                    borderColor: 'rgba(255,255,255,.16)',
+                    textStyle: { color: '#e9edf5', fontSize: 12 }
+                },
+                grid: { left: 8, right: 20, top: 24, bottom: 8, containLabel: true },
+                xAxis: Object.assign({ type: 'category', boundaryGap: false, data: data.dates }, axisStyle),
+                yAxis: Object.assign({ type: 'value', minInterval: 1 }, axisStyle),
+                series: [{
+                    name: '预约量', type: 'line', smooth: true, symbolSize: 7,
+                    lineStyle: { width: 3, color: '#ff6a2b' },
+                    itemStyle: { color: '#ff6a2b', borderColor: '#141821', borderWidth: 2 },
+                    areaStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: 'rgba(255,106,43,.34)' },
+                            { offset: 1, color: 'rgba(255,106,43,0)' }
+                        ])
+                    },
+                    data: data.counts
+                }]
+            }, true);
+        }
+
+        function renderCoach(data) {
+            const chart = initChart('chart-coach');
+            const names = data.names.slice().reverse();
+            const courses = data.courses.slice().reverse();
+            const bookings = data.bookings.slice().reverse();
+            chart.setOption({
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: '#1b2029',
+                    borderColor: 'rgba(255,255,255,.16)',
+                    textStyle: { color: '#e9edf5', fontSize: 12 }
+                },
+                legend: { textStyle: { color: '#8d95a8' }, top: 0, itemWidth: 10, itemHeight: 10 },
+                grid: { left: 8, right: 28, top: 40, bottom: 8, containLabel: true },
+                xAxis: Object.assign({ type: 'value', minInterval: 1 }, axisStyle),
+                yAxis: Object.assign({ type: 'category', data: names }, axisStyle),
+                series: [
+                    {
+                        name: '课程数', type: 'bar', barWidth: 10, itemStyle: {
+                            borderRadius: [0, 5, 5, 0],
+                            color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+                                { offset: 0, color: '#ff9a5a' }, { offset: 1, color: '#ff4b3e' }
+                            ])
+                        }, data: courses
+                    },
+                    {
+                        name: '预约数', type: 'bar', barWidth: 10, itemStyle: {
+                            borderRadius: [0, 5, 5, 0],
+                            color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+                                { offset: 0, color: '#e4ff8a' }, { offset: 1, color: '#a8e63b' }
+                            ])
+                        }, data: bookings
+                    }
+                ]
+            }, true);
+            chart.off('click');
+            chart.on('click', function (params) {
+                const name = names[params.dataIndex];
+                if (name) window.location.href = '/course/?kw=' + encodeURIComponent(name);
+            });
+        }
+
+        function renderPie(data) {            const chart = initChart('chart-pie');
+            chart.setOption({
+                backgroundColor: 'transparent',
+                color: ['#6db7ff', '#c9ff4d', '#2ee6a8', '#9aa1b1'],
+                tooltip: {
+                    trigger: 'item', backgroundColor: '#1b2029',
+                    borderColor: 'rgba(255,255,255,.16)',
+                    textStyle: { color: '#e9edf5', fontSize: 12 }
+                },
+                legend: {
+                    bottom: 0, icon: 'circle', itemWidth: 8, itemHeight: 8,
+                    textStyle: { color: '#8d95a8', fontSize: 12 }
+                },
+                series: [{
+                    type: 'pie', radius: ['46%', '72%'], center: ['50%', '44%'],
+                    avoidLabelOverlap: true,
+                    itemStyle: { borderColor: '#141821', borderWidth: 3, borderRadius: 4 },
+                    label: { color: '#8d95a8', fontSize: 11, formatter: '{b}\n{c} 条' },
+                    labelLine: { length: 8, length2: 10, lineStyle: { color: 'rgba(255,255,255,.2)' } },
+                    data: data.data
+                }]
+            }, true);
+        }
+
+        async function load(days) {
+            const res = await FP.request('/stats/api/?days=' + days);
+            if (!res.status) { FP.toast(res.error || '统计数据加载失败', 'err'); return; }
+            const data = res.data;
+            document.getElementById('kpi-course').textContent = data.kpi.course;
+            document.getElementById('kpi-booking').textContent = data.kpi.booking;
+            document.getElementById('kpi-coach').textContent = data.kpi.coach;
+            document.getElementById('kpi-today').textContent = data.kpi.today;
+            renderBar(data.bar);
+            renderCoach(data.coach);
+            renderPie(data.pie);
+            renderLine(data.line);
+        }
+
+        document.querySelectorAll('.range-tab').forEach(function (tab) {
+            tab.addEventListener('click', function () {
+                document.querySelectorAll('.range-tab').forEach(function (t) { t.classList.remove('current'); });
+                tab.classList.add('current');
+                load(tab.dataset.days);
+            });
+        });
+
+        window.addEventListener('resize', function () {
+            Object.keys(charts).forEach(function (key) { charts[key].resize(); });
+        });
+
+        load(14);
+    })();
+</script>
+{% endblock %}

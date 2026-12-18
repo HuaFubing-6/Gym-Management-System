@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}教练团队{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">BASE DATA · 基础数据 02</span>
+        <h1 class="page-title">教练团队</h1>
+        <p class="page-sub">教练档案与擅长分类，照片通过 Ajax 上传并直接预览</p>
+    </div>
+    <div class="toolbar">
+        <form id="search-form" autocomplete="off">
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input name="kw" id="kw" value="{{ kw }}" placeholder="搜索姓名 / 电话 / 专长">
+                <button class="btn btn-ghost btn-sm" type="submit" data-search-btn>搜索</button>
+            </div>
+        </form>
+        {% if can_manage %}
+            {% if can_manage %}<a class="btn btn-ghost" href="/export/coach/">导出 Excel</a>{% endif %}
+            <button class="btn btn-primary" data-action="create">＋ 新增教练</button>
+        {% else %}
+            <span class="tag tag-off">只读模式</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <span class="panel-title">教练档案</span>
+        <span class="cell-muted">共 <b id="total-count">{{ pager.total }}</b> 人</span>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th style="width:70px">照片</th>
+                <th>教练</th>
+                <th style="width:110px">职级</th>
+                <th style="width:110px">擅长分类</th>
+                <th>专长项目</th>
+                <th style="width:120px">入职日期</th>
+                <th style="width:90px">状态</th>
+                <th style="width:140px">操作</th>
+            </tr>
+            </thead>
+            <tbody id="rows">
+            {% for r in rows %}
+                <tr>
+                    <td>
+                        {% if r.avatar %}
+                            <img class="thumb thumb-sm" src="{{ r.avatar }}" alt="{{ r.name }}">
+                        {% else %}
+                            <span class="tag tag-off">无照片</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="cell-strong">{{ r.name }}</span>
+                        <div class="cell-muted cell-num">{{ r.phone }}</div>
+                    </td>
+                    <td><span class="tag tag-level">{{ r.level_display }}</span></td>
+                    <td>{{ r.category_name }}</td>
+                    <td class="cell-muted">{{ r.specialty|default:"—" }}</td>
+                    <td class="cell-num cell-muted">{{ r.hire_date }}</td>
+                    <td>
+                        {% if r.is_active %}<span class="tag tag-on">在职</span>
+                        {% else %}<span class="tag tag-off">离职</span>{% endif %}
+                    </td>
+                    <td>
+                        <div class="row-actions">
+                            {% if can_manage %}
+                                <button class="link-btn" data-action="edit" data-id="{{ r.id }}">编辑</button>
+                                <button class="link-btn danger" data-action="del" data-id="{{ r.id }}" data-name="{{ r.name }}">删除</button>
+                            {% else %}
+                                <span class="cell-muted">只读</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="empty" id="empty-state" {% if rows %}style="display:none"{% endif %}>
+        <span class="empty-icon">🧑‍🏫</span>
+        <p>还没有教练档案</p>
+        <p>新增教练后再去「课程档案」里安排授课</p>
+    </div>
+    {% include "partials/pager.html" with pager=pager %}
+</div>
+
+<div class="modal" id="form-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3 id="modal-title">新增教练</h3>
+                <p>照片支持 jpg / png，上传后列表立即显示缩略图</p>
+            </div>
+            <button type="button" class="modal-close" data-close>×</button>
+        </div>
+        <form id="entity-form" autocomplete="off" enctype="multipart/form-data">
+            {% csrf_token %}
+            <input type="hidden" name="id">
+            <div class="modal-body">
+                <div class="form-grid">
+                    {% include "partials/form_fields.html" with form=form %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-close>取消</button>
+                <button type="submit" class="btn btn-primary">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const canManage = {{ can_manage|yesno:"true,false" }};
+
+        function buildRow(r) {
+            const avatar = r.avatar
+                ? '<img class="thumb thumb-sm" src="' + r.avatar + '" alt="' + FP.escape(r.name) + '">'
+                : '<span class="tag tag-off">无照片</span>';
+            const status = r.is_active
+                ? '<span class="tag tag-on">在职</span>'
+                : '<span class="tag tag-off">离职</span>';
+            const actions = canManage
+                ? '<button class="link-btn" data-action="edit" data-id="' + r.id + '">编辑</button>' +
+                  '<button class="link-btn danger" data-action="del" data-id="' + r.id + '" data-name="' + FP.escape(r.name) + '">删除</button>'
+                : '<span class="cell-muted">只读</span>';
+            return '<tr>' +
+                '<td>' + avatar + '</td>' +
+                '<td><span class="cell-strong">' + FP.escape(r.name) + '</span>' +
+                '<div class="cell-muted cell-num">' + FP.escape(r.phone) + '</div></td>' +
+                '<td><span class="tag tag-level">' + FP.escape(r.level_display) + '</span></td>' +
+                '<td>' + FP.escape(r.category_name) + '</td>' +
+                '<td class="cell-muted">' + (r.specialty ? FP.escape(r.specialty) : '—') + '</td>' +
+                '<td class="cell-num cell-muted">' + FP.escape(r.hire_date) + '</td>' +
+                '<td>' + status + '</td>' +
+                '<td><div class="row-actions">' + actions + '</div></td>' +
+                '</tr>';
+        }
+
+        FP.listController({
+            entity: '教练',
+            listUrl: '/coach/api/list/',
+            saveUrl: '/coach/api/save/',
+            deleteUrl: '/coach/api/delete/',
+            detailUrl: '/coach/api/detail/',
+            formEl: 'entity-form',
+            modalEl: 'form-modal',
+            titleEl: 'modal-title',
+            tbodyEl: 'rows',
+            pagerEl: 'pager',
+            emptyEl: 'empty-state',
+            countEl: 'total-count',
+            searchEl: 'kw',
+            buildRow: buildRow,
+            beforeOpen: function (form, row) {
+                const preview = document.getElementById('avatar-preview');
+                if (!preview) return;
+                if (row && row.avatar) {
+                    preview.src = row.avatar;
+                    preview.classList.add('show');
+                } else {
+                    preview.removeAttribute('src');
+                    preview.classList.remove('show');
+                }
+            }
+        });
+    })();
+</script>
+{% endblock %}

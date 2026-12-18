@@ -1,0 +1,25 @@
+{% comment %} 通用表单字段渲染：label + 控件 + 字段级错误占位 {% endcomment %}
+{% for field in form %}
+    {% if field.field.widget.input_type == 'checkbox' %}
+        <div class="field{% if field.name == 'is_active' %} field-full{% endif %}">
+            <label class="switch">
+                {{ field }}
+                <span class="switch-track"></span>
+                <span class="switch-text">{{ field.label }}</span>
+            </label>
+            <em class="field-error" data-error-for="{{ field.name }}"></em>
+        </div>
+    {% else %}
+        <div class="field{% if 'textarea' in field.field.widget.template_name or field.name == 'description' or field.name == 'intro' %} field-full{% endif %}">
+            <label for="{{ field.id_for_label }}">
+                {{ field.label }}{% if field.field.required %}<i>*</i>{% endif %}
+            </label>
+            {{ field }}
+            {% if field.field.widget.input_type == 'file' %}
+                <img class="img-preview" id="{{ field.name }}-preview" alt="预览">
+            {% endif %}
+            <em class="field-error" data-error-for="{{ field.name }}"></em>
+        </div>
+    {% endif %}
+{% endfor %}
+<em class="field-error" data-error-for="__all__"></em>

@@ -1,0 +1,17 @@
+{% comment %} 自定义分页组件（服务端首屏渲染，JS 刷新后由 FP.renderPager 接管） {% endcomment %}
+<div class="pager" id="pager">
+    <span class="pager-info">
+        共 <b>{{ pager.total }}</b> 条 · 第 <b>{{ pager.number }}</b> / {{ pager.total_pages }} 页
+    </span>
+    <div class="pager-btns">
+        <button class="page-btn" data-page="{{ pager.number|add:'-1' }}" {% if not pager.has_prev %}disabled{% endif %}>‹</button>
+        {% for n in pager.numbers %}
+            {% if n == '...' %}
+                <span class="page-gap">…</span>
+            {% else %}
+                <button class="page-btn {% if n == pager.number %}current{% endif %}" data-page="{{ n }}">{{ n }}</button>
+            {% endif %}
+        {% endfor %}
+        <button class="page-btn" data-page="{{ pager.number|add:'1' }}" {% if not pager.has_next %}disabled{% endif %}>›</button>
+    </div>
+</div>

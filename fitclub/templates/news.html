@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% block title %}俱乐部动态{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">CLUB NEWS · 俱乐部动态</span>
+        <h1 class="page-title">俱乐部动态</h1>
+        <p class="page-sub">管理员发布的公告、课表调整与活动通知 · 管理员、教练、学员登录后都能看到</p>
+    </div>
+    <div class="toolbar">
+        <form id="search-form" autocomplete="off">
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input name="kw" id="kw" value="{{ kw }}" placeholder="搜索标题 / 正文">
+                <button class="btn btn-ghost btn-sm" type="submit">搜索</button>
+            </div>
+        </form>
+        {% if can_manage %}
+            <button class="btn btn-primary" data-action="create">＋ 发布动态</button>
+        {% endif %}
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <span class="panel-title">动态列表</span>
+        <span class="cell-muted">共 <b id="total-count">{{ pager.total }}</b> 条</span>
+    </div>
+
+    <div class="news-grid" id="news-grid">
+        {% for r in rows %}
+            <article class="news-card">
+                {% if r.cover %}<div class="news-cover"><img src="{{ r.cover }}" alt="{{ r.title }}"></div>{% endif %}
+                <div class="news-body">
+                    <div class="news-top">
+                        {% if r.is_pinned %}<span class="tag tag-level">置顶</span>{% endif %}
+                        <h3 class="news-title">{{ r.title }}</h3>
+                    </div>
+                    <p class="news-text">{{ r.content|truncatechars:140 }}</p>
+                    <div class="news-meta">
+                        <span>{{ r.created_by }} · {{ r.created_at }}</span>
+                        <span class="news-actions">
+                            <button class="link-btn" data-read-id="{{ r.id }}">查看全文</button>
+                            {% if can_manage %}
+                                <button class="link-btn" data-action="edit" data-id="{{ r.id }}">编辑</button>
+                                <button class="link-btn danger" data-action="del" data-id="{{ r.id }}" data-name="{{ r.title }}">删除</button>
+                            {% endif %}
+                        </span>
+                    </div>
+                </div>
+            </article>
+        {% endfor %}
+    </div>
+
+    <div class="empty" id="empty-state" {% if rows %}style="display:none"{% endif %}>
+        <span class="empty-icon">📣</span>
+        <p>还没有俱乐部动态</p>
+        {% if can_manage %}
+            <p>点右上角「发布动态」，发一条课表调整或活动通知试试</p>
+        {% else %}
+            <p>管理员发布后会显示在这里</p>
+        {% endif %}
+    </div>
+    {% include "partials/pager.html" with pager=pager %}
+</div>
+
+{% if can_manage %}
+<div class="modal" id="form-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3 id="modal-title">发布动态</h3>
+                <p>封面可选，正文会展示在动态卡片里；勾选置顶会排在列表最前面</p>
+            </div>
+            <button type="button" class="modal-close" data-close>×</button>
+        </div>
+        <form id="entity-form" autocomplete="off" enctype="multipart/form-data">
+            {% csrf_token %}
+            <input type="hidden" name="id">
+            <div class="modal-body">
+                <div class="form-grid">
+                    {% include "partials/form_fields.html" with form=form %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-close>取消</button>
+                <button type="submit" class="btn btn-primary">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<!-- 查看全文（所有角色可用） -->
+<div class="modal" id="read-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3 id="read-title">动态详情</h3>
+                <p id="read-meta"></p>
+            </div>
+            <button type="button" class="modal-close" data-modal-close>×</button>
+        </div>
+        <div class="modal-body">
+            <img id="read-cover" class="news-read-cover" alt="" style="display:none">
+            <p id="read-content" class="news-read-text"></p>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" data-modal-close>关闭</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const canManage = {{ can_manage|yesno:"true,false" }};
+        const grid = document.getElementById('news-grid');
+        const emptyState = document.getElementById('empty-state');
+        const totalCount = document.getElementById('total-count');
+        const kwInput = document.getElementById('kw');
+        const pagerBox = document.getElementById('pager');
+        const readModal = document.getElementById('read-modal');
+        let cache = [];
+        let openForm = null;
+
+        function cardHtml(r) {
+            const cover = r.cover
+                ? '<div class="news-cover"><img src="' + r.cover + '" alt="' + FP.escape(r.title) + '"></div>'
+                : '';
+            const pinned = r.is_pinned ? '<span class="tag tag-level">置顶</span>' : '';
+            const adminBtns = canManage
+                ? '<button class="link-btn" data-action="edit" data-id="' + r.id + '">编辑</button>' +
+                  '<button class="link-btn danger" data-action="del" data-id="' + r.id + '" data-name="' + FP.escape(r.title) + '">删除</button>'
+                : '';
+            return '<article class="news-card">' + cover +
+                '<div class="news-body">' +
+                '<div class="news-top">' + pinned + '<h3 class="news-title">' + FP.escape(r.title) + '</h3></div>' +
+                '<p class="news-text">' + FP.escape(r.content).slice(0, 140) + (r.content.length > 140 ? '…' : '') + '</p>' +
+                '<div class="news-meta"><span>' + FP.escape(r.created_by) + ' · ' + FP.escape(r.created_at) + '</span>' +
+                '<span class="news-actions"><button class="link-btn" data-read-id="' + r.id + '">查看全文</button>' + adminBtns + '</span>' +
+                '</div></div></article>';
+        }
+
+        function paint(rows) {
+            cache = rows;
+            grid.innerHTML = rows.map(cardHtml).join('');
+            if (emptyState) emptyState.style.display = rows.length ? 'none' : 'flex';
+        }
+
+        async function load(page) {
+            const url = '/news/api/list/?page=' + (page || 1) + '&kw=' + encodeURIComponent(kwInput.value.trim());
+            const res = await FP.request(url);
+            if (!res.status) {
+                FP.toast(res.error || '加载失败', 'err');
+                return;
+            }
+            paint(res.data.rows);
+            if (totalCount) totalCount.textContent = res.data.pager.total;
+            if (pagerBox) FP.renderPager(pagerBox, res.data.pager, load);
+        }
+
+        document.getElementById('search-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            load(1);
+        });
+
+        function openRead(r) {
+            document.getElementById('read-title').textContent = r.title;
+            document.getElementById('read-meta').textContent = r.created_by + ' · ' + r.created_at + (r.is_pinned ? ' · 置顶' : '');
+            document.getElementById('read-content').textContent = r.content;
+            const cover = document.getElementById('read-cover');
+            if (r.cover) {
+                cover.src = r.cover;
+                cover.style.display = 'block';
+            } else {
+                cover.removeAttribute('src');
+                cover.style.display = 'none';
+            }
+            FP.openModal(readModal);
+        }
+
+        grid.addEventListener('click', function (event) {
+            const readBtn = event.target.closest('[data-read-id]');
+            if (readBtn) {
+                const item = cache.find(function (x) { return String(x.id) === readBtn.dataset.readId; });
+                if (item) openRead(item);
+                return;
+            }
+            const editBtn = event.target.closest('[data-action="edit"]');
+            if (editBtn && canManage) {
+                FP.request('/news/api/detail/?id=' + editBtn.dataset.id).then(function (res) {
+                    if (!res.status) { FP.toast(res.error || '加载失败', 'err'); return; }
+                    openForm(res.data);
+                });
+                return;
+            }
+            const delBtn = event.target.closest('[data-action="del"]');
+            if (delBtn && canManage) {
+                FP.confirm('删除动态', '确认删除「' + delBtn.dataset.name + '」？删除后所有人都看不到这条动态。', async function () {
+                    const fd = new FormData();
+                    fd.append('id', delBtn.dataset.id);
+                    const res = await FP.request('/news/api/delete/', { method: 'POST', data: fd });
+                    if (res.status) { FP.toast('已删除', 'ok'); load(1); } else { throw new Error(res.error); }
+                });
+            }
+        });
+
+        if (canManage) {
+            const form = document.getElementById('entity-form');
+            const modal = document.getElementById('form-modal');
+            const titleEl = document.getElementById('modal-title');
+
+            function openFormInner(row) {
+                FP.clearErrors(form);
+                if (row) {
+                    titleEl.textContent = '编辑动态';
+                    FP.fillForm(form, row);
+                } else {
+                    titleEl.textContent = '发布动态';
+                    FP.resetForm(form);
+                }
+                FP.openModal(modal);
+            }
+            openForm = openFormInner;
+
+            document.querySelector('[data-action="create"]').addEventListener('click', function () { openFormInner(null); });
+
+            form.addEventListener('submit', function (event) {
+                event.preventDefault();
+                FP.submitForm(form, '/news/api/save/', function () {
+                    FP.toast('已保存', 'ok');
+                    FP.closeModal(modal);
+                    load(1);
+                });
+            });
+        }
+
+        load({{ pager.number }});
+    })();
+</script>
+{% endblock %}

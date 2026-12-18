@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block title %}课程档案{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">COURSE · 核心业务</span>
+        <h1 class="page-title">课程档案</h1>
+        <p class="page-sub">课程封面、分类、教练与开课日期统一维护，支持按分类筛选</p>
+    </div>
+    <div class="toolbar">
+        <form id="search-form" autocomplete="off">
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input name="kw" id="kw" value="{{ kw }}" placeholder="搜索课程 / 教练">
+                <button class="btn btn-ghost btn-sm" type="submit" data-search-btn>搜索</button>
+            </div>
+        </form>
+        <select class="filter-select" id="category-filter">
+            <option value="">全部分类</option>
+            {% for c in categories %}
+                <option value="{{ c.id }}" {% if category_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+            {% endfor %}
+        </select>
+        {% if can_manage %}
+            {% if can_manage %}<a class="btn btn-ghost" href="/export/course/">导出 Excel</a>{% endif %}
+            <button class="btn btn-primary" data-action="create">＋ 新增课程</button>
+        {% else %}
+            <span class="tag tag-off">只读模式</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <span class="panel-title">课程列表</span>
+        <span class="cell-muted">共 <b id="total-count">{{ pager.total }}</b> 门课程</span>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th style="width:76px">封面</th>
+                <th>课程名称</th>
+                <th style="width:100px">分类</th>
+                <th style="width:90px">教练</th>
+                <th style="width:90px">价格</th>
+                <th style="width:110px">开课日期</th>
+                <th style="width:80px">预约数</th>
+                <th style="width:80px">状态</th>
+                <th style="width:120px">操作</th>
+            </tr>
+            </thead>
+            <tbody id="rows">
+            {% for r in rows %}
+                <tr>
+                    <td>
+                        {% if r.cover %}
+                            <img class="thumb" src="{{ r.cover }}" alt="{{ r.name }}">
+                        {% else %}
+                            <span class="thumb-empty">🏋</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="cell-strong">{{ r.name }}</div>
+                        <div class="cell-muted">{{ r.duration }} 分钟 · 限 {{ r.capacity }} 人 · {{ r.description|truncatechars:20|default:"暂无介绍" }}</div>
+                    </td>
+                    <td>{{ r.category_name }}</td>
+                    <td>{{ r.coach_name }}</td>
+                    <td class="cell-num cell-strong">¥{{ r.price }}</td>
+                    <td class="cell-num cell-muted">{{ r.start_date }}</td>
+                    <td class="cell-num">{{ r.booking_count }}</td>
+                    <td>
+                        {% if can_manage %}
+                            <button type="button" class="tag tag-{% if r.is_active %}on{% else %}off{% endif %} tag-btn"
+                                    data-toggle-id="{{ r.id }}" title="点击切换开放 / 不开放">
+                                {% if r.is_active %}开放{% else %}不开放{% endif %}
+                            </button>
+                        {% else %}
+                            {% if r.is_active %}<span class="tag tag-on">开放</span>
+                            {% else %}<span class="tag tag-off">不开放</span>{% endif %}
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="row-actions">
+                            {% if can_manage %}
+                                <button class="link-btn" data-action="edit" data-id="{{ r.id }}">编辑</button>
+                                <button class="link-btn danger" data-action="del" data-id="{{ r.id }}" data-name="{{ r.name }}">删除</button>
+                            {% else %}
+                                <span class="cell-muted">只读</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="empty" id="empty-state" {% if rows %}style="display:none"{% endif %}>
+        <span class="empty-icon">📚</span>
+        <p>暂无课程数据</p>
+        <p>可以先在「批量导入」里用 Excel 一次导入多门课程</p>
+    </div>
+    {% include "partials/pager.html" with pager=pager %}
+</div>
+
+<div class="modal" id="form-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3 id="modal-title">新增课程</h3>
+                <p>封面图片随表单一起 Ajax 上传，日期使用浏览器日期选择控件</p>
+            </div>
+            <button type="button" class="modal-close" data-close>×</button>
+        </div>
+        <form id="entity-form" autocomplete="off" enctype="multipart/form-data">
+            {% csrf_token %}
+            <input type="hidden" name="id">
+            <div class="modal-body">
+                <div class="form-grid">
+                    {% include "partials/form_fields.html" with form=form %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-close>取消</button>
+                <button type="submit" class="btn btn-primary">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const canManage = {{ can_manage|yesno:"true,false" }};
+        const filter = document.getElementById('category-filter');
+
+        function buildRow(r) {
+            const cover = r.cover
+                ? '<img class="thumb" src="' + r.cover + '" alt="' + FP.escape(r.name) + '">'
+                : '<span class="thumb-empty">🏋</span>';
+            const status = canManage
+                ? '<button type="button" class="tag tag-' + (r.is_active ? 'on' : 'off') + ' tag-btn" data-toggle-id="' + r.id + '" title="点击切换开放 / 不开放">' + (r.is_active ? '开放' : '不开放') + '</button>'
+                : (r.is_active ? '<span class="tag tag-on">开放</span>' : '<span class="tag tag-off">不开放</span>');
+            const actions = canManage
+                ? '<button class="link-btn" data-action="edit" data-id="' + r.id + '">编辑</button>' +
+                  '<button class="link-btn danger" data-action="del" data-id="' + r.id + '" data-name="' + FP.escape(r.name) + '">删除</button>'
+                : '<span class="cell-muted">只读</span>';
+            const desc = r.description ? FP.escape(r.description).slice(0, 20) : '暂无介绍';
+            return '<tr>' +
+                '<td>' + cover + '</td>' +
+                '<td><div class="cell-strong">' + FP.escape(r.name) + '</div>' +
+                '<div class="cell-muted">' + r.duration + ' 分钟 · 限 ' + r.capacity + ' 人 · ' + desc + '</div></td>' +
+                '<td>' + FP.escape(r.category_name) + '</td>' +
+                '<td>' + FP.escape(r.coach_name) + '</td>' +
+                '<td class="cell-num cell-strong">¥' + FP.escape(r.price) + '</td>' +
+                '<td class="cell-num cell-muted">' + FP.escape(r.start_date) + '</td>' +
+                '<td class="cell-num">' + r.booking_count + '</td>' +
+                '<td>' + status + '</td>' +
+                '<td><div class="row-actions">' + actions + '</div></td>' +
+                '</tr>';
+        }
+
+        const ctl = FP.listController({
+            entity: '课程',
+            listUrl: '/course/api/list/',
+            saveUrl: '/course/api/save/',
+            deleteUrl: '/course/api/delete/',
+            detailUrl: '/course/api/detail/',
+            formEl: 'entity-form',
+            modalEl: 'form-modal',
+            titleEl: 'modal-title',
+            tbodyEl: 'rows',
+            pagerEl: 'pager',
+            emptyEl: 'empty-state',
+            countEl: 'total-count',
+            searchEl: 'kw',
+            buildRow: buildRow,
+            params: function () { return { category: filter.value }; },
+            beforeOpen: function (form, row) {
+                const preview = document.getElementById('cover-preview');
+                if (!preview) return;
+                if (row && row.cover) {
+                    preview.src = row.cover;
+                    preview.classList.add('show');
+                } else {
+                    preview.removeAttribute('src');
+                    preview.classList.remove('show');
+                }
+            }
+        });
+
+        filter.addEventListener('change', function () { ctl.load(1); });
+
+        // 点状态标签直接切换「开放 / 不开放」，走 Ajax，不用打开编辑弹窗
+        document.getElementById('rows').addEventListener('click', async function (event) {
+            const btn = event.target.closest('[data-toggle-id]');
+            if (!btn) return;
+            btn.disabled = true;
+            try {
+                const fd = new FormData();
+                fd.append('id', btn.dataset.toggleId);
+                const res = await FP.request('/course/api/toggle/', { method: 'POST', data: fd });
+                if (res.status) {
+                    const on = res.data.is_active;
+                    btn.classList.toggle('tag-on', on);
+                    btn.classList.toggle('tag-off', !on);
+                    btn.textContent = res.data.state;
+                    FP.toast('课程已设为「' + res.data.state + '」', 'ok');
+                } else {
+                    FP.toast(res.error || '切换失败', 'err');
+                }
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    })();
+</script>
+{% endblock %}

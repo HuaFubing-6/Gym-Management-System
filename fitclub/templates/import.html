@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}批量导入{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">IMPORT · Excel 批量导入</span>
+        <h1 class="page-title">课程批量导入</h1>
+        <p class="page-sub">openpyxl 解析 .xlsx，写入前按课程名称做重复判断，重复自动跳过</p>
+    </div>
+    <div class="toolbar">
+        <a class="btn btn-ghost" href="/import/template/">下载导入模板</a>
+        <a class="btn btn-ghost" href="/export/course/">导出当前课程</a>
+    </div>
+</div>
+
+<div class="charts-grid">
+    <div class="panel">
+        <div class="panel-head">
+            <span class="panel-title">上传 Excel</span>
+            <span class="cell-muted">仅支持 .xlsx</span>
+        </div>
+        <div class="panel-body">
+            <form id="import-form" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="drop-zone" id="drop-zone">
+                    <strong id="drop-title">把 Excel 拖到这里，或点击选择文件</strong>
+                    <span id="drop-file">表头需包含：{{ headers|join:"、" }}</span>
+                    <input type="file" name="file" id="file-input" accept=".xlsx" style="display:none">
+                </div>
+                <div class="toolbar" style="margin-top:16px">
+                    <button class="btn btn-primary" type="submit" id="import-btn" {% if not can_manage %}disabled{% endif %}>开始导入</button>
+                    <span class="cell-muted" id="import-tip">
+                        {% if can_manage %}导入过程会逐行校验，失败行不会中断整批{% else %}当前为会员账号，无导入权限{% endif %}
+                    </span>
+                </div>
+            </form>
+
+            <div class="import-result" id="import-result" style="display:none">
+                <div class="result-box ok"><b id="res-success">0</b><span>成功导入</span></div>
+                <div class="result-box warn"><b id="res-skip">0</b><span>重复跳过</span></div>
+                <div class="result-box err"><b id="res-fail">0</b><span>校验失败</span></div>
+            </div>
+
+            <div id="error-box" style="display:none; margin-top:16px">
+                <div class="panel-title" style="margin-bottom:10px">失败明细</div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead><tr><th style="width:90px">行号</th><th>失败原因</th></tr></thead>
+                        <tbody id="error-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-head"><span class="panel-title">填写规范</span></div>
+        <div class="panel-body">
+            <ol class="hint-list">
+                <li>第一行表头保持模板原样，从第二行开始填数据。</li>
+                <li>课程名称唯一，已存在的课程会自动跳过，不会覆盖。</li>
+                <li>课程分类不存在时自动创建；授课教练必须先在「教练团队」里存在。</li>
+                <li>开课日期建议写 <b>2026-11-26</b>，也支持 Excel 日期单元格。</li>
+                <li>价格填纯数字，课时 15~180，限员 1~60。</li>
+                <li>导入结果会写入操作日志，方便追溯。</li>
+            </ol>
+            <div style="margin-top:16px" class="cell-muted">
+                模板列：{% for h in headers %}<span class="tag tag-off" style="margin:3px 4px 3px 0">{{ h }}</span>{% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const canManage = {{ can_manage|yesno:"true,false" }};
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const dropTitle = document.getElementById('drop-title');
+        const form = document.getElementById('import-form');
+        const btn = document.getElementById('import-btn');
+
+        dropZone.addEventListener('click', function () { if (canManage) fileInput.click(); });
+        fileInput.addEventListener('change', function () {
+            if (fileInput.files[0]) dropTitle.textContent = fileInput.files[0].name;
+        });
+        ['dragenter', 'dragover'].forEach(function (evt) {
+            dropZone.addEventListener(evt, function (event) {
+                event.preventDefault();
+                dropZone.classList.add('dragging');
+            });
+        });
+        ['dragleave', 'drop'].forEach(function (evt) {
+            dropZone.addEventListener(evt, function (event) {
+                event.preventDefault();
+                dropZone.classList.remove('dragging');
+            });
+        });
+        dropZone.addEventListener('drop', function (event) {
+            if (!canManage) return;
+            const file = event.dataTransfer.files[0];
+            if (!file) return;
+            if (!file.name.toLowerCase().endsWith('.xlsx')) {
+                FP.toast('只支持 .xlsx 文件', 'err');
+                return;
+            }
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            fileInput.files = transfer.files;
+            dropTitle.textContent = file.name;
+        });
+
+        form.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            if (!fileInput.files[0]) {
+                FP.toast('请先选择要导入的 Excel 文件', 'err');
+                return;
+            }
+            btn.disabled = true;
+            const oldText = btn.textContent;
+            btn.textContent = '解析中…';
+            try {
+                const res = await FP.request('/import/api/upload/', {
+                    method: 'POST', data: new FormData(form)
+                });
+                if (!res.status) {
+                    FP.toast(res.error || '导入失败', 'err');
+                    return;
+                }
+                const data = res.data;
+                document.getElementById('import-result').style.display = 'grid';
+                document.getElementById('res-success').textContent = data.success;
+                document.getElementById('res-skip').textContent = data.skipped;
+                document.getElementById('res-fail').textContent = data.failed;
+                const errorBox = document.getElementById('error-box');
+                const errorRows = document.getElementById('error-rows');
+                if (data.errors && data.errors.length) {
+                    errorBox.style.display = '';
+                    errorRows.innerHTML = data.errors.map(function (item) {
+                        return '<tr><td class="cell-num">第 ' + item.row + ' 行</td><td class="cell-muted">' + FP.escape(item.msg) + '</td></tr>';
+                    }).join('');
+                } else {
+                    errorBox.style.display = 'none';
+                }
+                FP.toast('导入完成：成功 ' + data.success + '，跳过 ' + data.skipped + '，失败 ' + data.failed, data.failed ? 'err' : 'ok');
+            } catch (e) {
+                if (e.message !== 'need_login') FP.toast(e.message || '网络异常', 'err');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = oldText;
+            }
+        });
+    })();
+</script>
+{% endblock %}

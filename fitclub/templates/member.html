@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}学员管理{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">ACCOUNT · 学员账号</span>
+        <h1 class="page-title">学员管理</h1>
+        <p class="page-sub">管理员在这里新增学员登录账号：建好即可登录，只能看自己的预约，不能改课程等基础数据</p>
+    </div>
+    <div class="toolbar">
+        <form id="search-form" autocomplete="off">
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input name="kw" id="kw" value="{{ kw }}" placeholder="姓名 / 用户名 / 手机号">
+                <button class="btn btn-ghost btn-sm" type="submit" data-search-btn>搜索</button>
+            </div>
+        </form>
+        <select class="filter-select" name="state" id="state" onchange="document.getElementById('search-form').requestSubmit()">
+            <option value="" {% if not state %}selected{% endif %}>全部状态</option>
+            <option value="on" {% if state == 'on' %}selected{% endif %}>仅启用</option>
+            <option value="off" {% if state == 'off' %}selected{% endif %}>仅停用</option>
+        </select>
+        <a class="btn btn-ghost" href="/export/member/">导出 Excel</a>
+        <button class="btn btn-primary" data-action="create">＋ 新增学员</button>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <span class="panel-title">学员账号</span>
+        <span class="cell-muted">共 <b id="total-count">{{ pager.total }}</b> 位学员</span>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th>学员</th>
+                <th style="width:120px">手机号</th>
+                <th style="width:168px">学员卡</th>
+                <th style="width:90px">预约数</th>
+                <th style="width:120px" class="col-wide">加入时间</th>
+                <th style="width:130px" class="col-wide">最近登录</th>
+                <th style="width:90px">状态</th>
+                <th style="width:170px">操作</th>
+            </tr>
+            </thead>
+            <tbody id="rows">
+            {% for r in rows %}
+                <tr>
+                    <td>
+                        <span class="cell-strong">{{ r.name }}</span>
+                        <div class="cell-muted cell-num">@{{ r.username }}{% if r.remark %} · {{ r.remark }}{% endif %}</div>
+                    </td>
+                    <td class="cell-num">{{ r.phone|default:"—" }}</td>
+                    <td>
+                        <span class="cell-strong">{{ r.card_label }}</span>
+                        {% if r.expire_date %}
+                            <div class="cell-muted cell-num" style="white-space:nowrap{% if r.is_expired %};color:var(--danger){% endif %}">
+                                到期 {{ r.expire_date }}{% if r.is_expired %} · 已过期{% endif %}
+                            </div>
+                        {% endif %}
+                    </td>
+                    <td class="cell-num">{{ r.booking_count }}</td>
+                    <td class="cell-num cell-muted col-wide" style="white-space:nowrap">{{ r.joined_at }}</td>
+                    <td class="cell-num cell-muted col-wide" style="white-space:nowrap">{{ r.last_login }}</td>
+                    <td>
+                        {% if r.is_active %}<span class="tag tag-on">启用</span>
+                        {% else %}<span class="tag tag-off">停用</span>{% endif %}
+                    </td>
+                    <td>
+                        <div class="row-actions">
+                            <button class="link-btn" data-action="edit" data-id="{{ r.id }}">编辑</button>
+                            <button class="link-btn" data-action="toggle" data-id="{{ r.id }}">{% if r.is_active %}停用{% else %}启用{% endif %}</button>
+                            <button class="link-btn danger" data-action="del" data-id="{{ r.id }}" data-name="{{ r.name }}">删除</button>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="empty" id="empty-state" {% if rows %}style="display:none"{% endif %}>
+        <span class="empty-icon">👤</span>
+        <p>还没有符合条件的学员</p>
+        <p>点右上角「新增学员」，建好账号后对方就能直接登录预约</p>
+    </div>
+    {% include "partials/pager.html" with pager=pager %}
+</div>
+
+<div class="modal" id="form-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3 id="modal-title">新增学员</h3>
+                <p>学员账号只读基础数据，只能登记/查看自己的预约；密码编辑时留空表示不修改</p>
+            </div>
+            <button type="button" class="modal-close" data-close>×</button>
+        </div>
+        <form id="entity-form" autocomplete="off">
+            {% csrf_token %}
+            <input type="hidden" name="id">
+            <div class="modal-body">
+                <div class="form-grid">
+                    {% include "partials/form_fields.html" with form=form %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-close>取消</button>
+                <button type="submit" class="btn btn-primary">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        function buildRow(r) {
+            const status = r.is_active
+                ? '<span class="tag tag-on">启用</span>'
+                : '<span class="tag tag-off">停用</span>';
+            const remark = r.remark ? ' · ' + FP.escape(r.remark) : '';
+            const cardExpire = r.expire_date
+                ? '<div class="cell-muted cell-num" style="white-space:nowrap' + (r.is_expired ? ';color:var(--danger)' : '') + '">' +
+                  '到期 ' + FP.escape(r.expire_date) + (r.is_expired ? ' · 已过期' : '') + '</div>'
+                : '';
+            return '<tr>' +
+                '<td><span class="cell-strong">' + FP.escape(r.name) + '</span>' +
+                '<div class="cell-muted cell-num">@' + FP.escape(r.username) + remark + '</div></td>' +
+                '<td class="cell-num">' + (r.phone ? FP.escape(r.phone) : '—') + '</td>' +
+                '<td><span class="cell-strong">' + FP.escape(r.card_label) + '</span>' + cardExpire + '</td>' +
+                '<td class="cell-num">' + r.booking_count + '</td>' +
+                '<td class="cell-num cell-muted col-wide" style="white-space:nowrap">' + FP.escape(r.joined_at) + '</td>' +
+                '<td class="cell-num cell-muted col-wide" style="white-space:nowrap">' + FP.escape(r.last_login) + '</td>' +
+                '<td>' + status + '</td>' +
+                '<td><div class="row-actions">' +
+                '<button class="link-btn" data-action="edit" data-id="' + r.id + '">编辑</button>' +
+                '<button class="link-btn" data-action="toggle" data-id="' + r.id + '">' +
+                (r.is_active ? '停用' : '启用') + '</button>' +
+                '<button class="link-btn danger" data-action="del" data-id="' + r.id + '" data-name="' + FP.escape(r.name) + '">删除</button>' +
+                '</div></td></tr>';
+        }
+
+        const ctrl = FP.listController({
+            entity: '学员',
+            listUrl: '/member/api/list/',
+            saveUrl: '/member/api/save/',
+            deleteUrl: '/member/api/delete/',
+            detailUrl: '/member/api/detail/',
+            formEl: 'entity-form',
+            modalEl: 'form-modal',
+            titleEl: 'modal-title',
+            tbodyEl: 'rows',
+            pagerEl: 'pager',
+            emptyEl: 'empty-state',
+            countEl: 'total-count',
+            searchEl: 'kw',
+            params: function () {
+                return { state: document.getElementById('state').value };
+            },
+            buildRow: buildRow
+        });
+
+        /* 启用 / 停用：列表控制器不含这个动作，单独处理 */
+        document.getElementById('rows').addEventListener('click', async function (event) {
+            const btn = event.target.closest('[data-action="toggle"]');
+            if (!btn) return;
+            const res = await FP.request('/member/api/toggle/', { method: 'POST', data: { id: btn.dataset.id } });
+            if (res.status) {
+                FP.toast(res.data.is_active ? '账号已启用' : '账号已停用', 'ok');
+                ctrl.load(ctrl.state.page);
+            } else {
+                FP.toast(res.error || '操作失败', 'err');
+            }
+        });
+    })();
+</script>
+{% endblock %}

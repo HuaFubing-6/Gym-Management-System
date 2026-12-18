@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}操作日志{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">AUDIT · 扩展功能</span>
+        <h1 class="page-title">操作日志</h1>
+        <p class="page-sub">记录谁在什么时间对哪条数据做了新增、修改、删除、导入或登录</p>
+    </div>
+    <form method="get" class="toolbar">
+        <select class="filter-select" name="action" onchange="this.form.submit()">
+            <option value="">全部动作</option>
+            {% for key, label in choices %}
+                <option value="{{ key }}" {% if action == key %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </form>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <span class="panel-title">日志流水</span>
+        <span class="cell-muted">最近操作在前 · 共 {{ pager.total }} 条</span>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th style="width:150px">时间</th>
+                <th style="width:110px">操作人</th>
+                <th style="width:90px">动作</th>
+                <th>对象</th>
+                <th>详情</th>
+                <th style="width:130px">IP</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for log in rows %}
+                <tr>
+                    <td class="cell-num cell-muted">{{ log.created_at|date:"Y-m-d H:i:s" }}</td>
+                    <td class="cell-strong">{{ log.username }}</td>
+                    <td>
+                        {% if log.action == 'create' %}<span class="tag tag-checked">新增</span>
+                        {% elif log.action == 'update' %}<span class="tag tag-booked">修改</span>
+                        {% elif log.action == 'delete' %}<span class="tag tag-cancelled">删除</span>
+                        {% elif log.action == 'import' %}<span class="tag tag-finished">导入/导出</span>
+                        {% else %}<span class="tag tag-level">登录</span>{% endif %}
+                    </td>
+                    <td>{{ log.target }}</td>
+                    <td class="cell-muted">{{ log.detail|default:"—" }}</td>
+                    <td class="cell-num cell-muted">{{ log.ip|default:"-" }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6"><div class="empty"><span class="empty-icon">🧾</span><p>暂无操作日志</p></div></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "partials/pager.html" with pager=pager %}
+</div>
+{% endblock %}

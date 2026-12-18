@@ -1,0 +1,487 @@
+{% extends "base.html" %}
+{% block title %}预约管理{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <span class="kicker">BOOKING · 业务记录</span>
+        <h1 class="page-title">预约管理</h1>
+        <p class="page-sub">
+            预约记录自动关联当前登录用户（{{ display_name }}）
+            {% if not can_manage %}· 学员仅可查看自己登记的预约{% endif %}
+        </p>
+    </div>
+    <div class="toolbar">
+        <form id="search-form" autocomplete="off">
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input name="kw" id="kw" value="{{ kw }}" placeholder="搜索学员 / 电话 / 课程">
+                <button class="btn btn-ghost btn-sm" type="submit" data-search-btn>搜索</button>
+            </div>
+        </form>
+        {% if not is_coach %}
+        <select class="filter-select" id="coach-filter">
+            <option value="">全部教练</option>
+            {% for c in coach_options %}
+                <option value="{{ c.id }}" {% if coach_filter == c.id|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>
+            {% endfor %}
+        </select>
+        {% endif %}
+        <select class="filter-select" id="status-filter">
+            <option value="">全部状态</option>
+            {% for key, label in status_choices %}
+                <option value="{{ key }}" {% if status == key %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        {% if can_manage %}<a class="btn btn-ghost" href="/export/booking/">导出 Excel</a>{% endif %}
+        {% if not is_coach %}<button class="btn btn-primary" data-action="create">＋ 登记预约</button>{% endif %}
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <span class="panel-title">预约记录</span>
+        <span class="cell-muted">共 <b id="total-count">{{ pager.total }}</b> 条</span>
+    </div>
+
+    <div id="batch-bar" style="display:none; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 20px; border-bottom:1px solid var(--line); background:rgba(255,106,43,.06)">
+        <span class="cell-muted">已选 <b id="sel-count" style="color:var(--accent)">0</b> 条</span>
+        <button class="btn btn-ghost btn-sm" data-batch-status="checked">批量签到</button>
+        <button class="btn btn-ghost btn-sm" data-batch-status="finished">批量完成</button>
+        <button class="btn btn-ghost btn-sm" data-batch-status="cancelled">批量取消</button>
+        <button class="btn btn-danger btn-sm" data-batch-delete>批量删除</button>
+        <button class="link-btn" data-clear-select>清空选择</button>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+            <tr>
+                {% if can_manage %}<th style="width:38px"><input type="checkbox" id="check-all" style="accent-color:#ff6a2b"></th>{% endif %}
+                <th>学员</th>
+                <th>课程</th>
+                <th style="width:110px">上课日期</th>
+                <th style="width:160px">状态 / 取消原因</th>
+                <th style="width:90px">登记人</th>
+                <th style="width:120px">登记时间</th>
+                <th>备注</th>
+                <th style="width:140px">操作</th>
+            </tr>
+            </thead>
+            <tbody id="rows">
+            {% for r in rows %}
+                <tr>
+                    {% if can_manage %}
+                        <td><input type="checkbox" class="row-check" value="{{ r.id }}" style="accent-color:#ff6a2b"></td>
+                    {% endif %}
+                    <td>
+                        <span class="cell-strong">{{ r.member_name }}</span>
+                        <div class="cell-muted cell-num">{{ r.member_phone }}</div>
+                    </td>
+                    <td>{{ r.course_name }}</td>
+                    <td class="cell-num cell-muted">{{ r.booking_date }}</td>
+                    <td>
+                        <span class="tag tag-{{ r.status }}">{{ r.status_display }}</span>
+                        {% if r.cancel_reason %}
+                            <div class="cell-muted" style="margin-top:4px">原因：{{ r.cancel_reason }}</div>
+                        {% endif %}
+                    </td>
+                    <td class="cell-muted">{{ r.created_by }}</td>
+                    <td class="cell-muted cell-num">{{ r.created_at }}</td>
+                    <td class="cell-muted">{{ r.note|default:"—" }}</td>
+                    <td>
+                        <div class="row-actions">
+                            {% if can_manage %}
+                                <button class="link-btn" data-action="edit" data-id="{{ r.id }}">编辑</button>
+                                <button class="link-btn danger" data-action="del" data-id="{{ r.id }}" data-name="{{ r.member_name }}的预约">删除</button>
+                            {% elif is_coach %}
+                                {% if r.status == 'booked' %}
+                                    <button class="link-btn" data-mark="checked" data-id="{{ r.id }}">签到</button>
+                                {% elif r.status == 'checked' %}
+                                    <button class="link-btn" data-mark="finished" data-id="{{ r.id }}">完成</button>
+                                {% else %}
+                                    <span class="cell-muted">—</span>
+                                {% endif %}
+                            {% else %}
+                                {% if r.status == 'booked' or r.status == 'checked' %}
+                                    <button class="link-btn" data-cancel-id="{{ r.id }}" data-course="{{ r.course_name }}">取消预约</button>
+                                {% else %}
+                                    <span class="cell-muted">—</span>
+                                {% endif %}
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="empty" id="empty-state" {% if rows %}style="display:none"{% endif %}>
+        <span class="empty-icon">🗓️</span>
+        <p>暂无预约记录</p>
+        <p>点击「登记预约」，登记人会自动写入当前登录账号</p>
+    </div>
+    {% include "partials/pager.html" with pager=pager %}
+</div>
+
+<div class="modal" id="form-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3 id="modal-title">登记预约</h3>
+                <p>登记人由后端从 Session 自动获取，无需手动选择</p>
+            </div>
+            <button type="button" class="modal-close" data-close>×</button>
+        </div>
+        <form id="entity-form" autocomplete="off">
+            {% csrf_token %}
+            <input type="hidden" name="id">
+            <div class="modal-body">
+                <div class="form-grid">
+                    {% include "partials/form_fields.html" with form=form %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-ghost" data-close>取消</button>
+                <button type="submit" class="btn btn-primary">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 学员取消预约（单条，必须填原因） -->
+<div class="modal modal-sm" id="cancel-one-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3>取消预约</h3>
+                <p id="cancel-one-sub">取消原因会写入这条预约记录</p>
+            </div>
+            <button type="button" class="modal-close" data-modal-close>×</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="cancel-one-id">
+            <div class="field field-full">
+                <label class="form-label">取消原因<i>*</i></label>
+                <input class="form-input" id="cancel-one-reason" maxlength="100" placeholder="如：临时加班、身体不适">
+                <em class="field-error" id="cancel-one-error"></em>
+            </div>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" data-modal-close>再想想</button>
+            <button type="button" class="btn btn-danger" id="cancel-one-ok">确认取消</button>
+        </div>
+    </div>
+</div>
+
+<!-- 批量取消原因弹窗 -->
+<div class="modal modal-sm" id="cancel-modal">
+    <div class="modal-card">
+        <div class="modal-head">
+            <div>
+                <h3>批量取消预约</h3>
+                <p>取消原因会写入每条被取消的预约记录</p>
+            </div>
+            <button type="button" class="modal-close" data-modal-close>×</button>
+        </div>
+        <div class="modal-body">
+            <div class="field field-full">
+                <label class="form-label">取消原因<i>*</i></label>
+                <input class="form-input" id="batch-cancel-reason" maxlength="100" placeholder="如：场地检修、课程调整">
+                <em class="field-error" id="batch-cancel-error"></em>
+            </div>
+        </div>
+        <div class="modal-foot">
+            <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+            <button type="button" class="btn btn-danger" id="batch-cancel-ok">确认取消预约</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const canManage = {{ can_manage|yesno:"true,false" }};
+        const isCoach = {{ is_coach|yesno:"true,false" }};
+        const statusFilter = document.getElementById('status-filter');
+        const coachFilter = document.getElementById('coach-filter');
+        const batchBar = document.getElementById('batch-bar');
+        const checkAll = document.getElementById('check-all');
+        const selCount = document.getElementById('sel-count');
+
+        function buildRow(r) {
+            const check = canManage
+                ? '<td><input type="checkbox" class="row-check" value="' + r.id + '" style="accent-color:#ff6a2b"></td>'
+                : '';
+            let actions;
+            if (canManage) {
+                actions = '<button class="link-btn" data-action="edit" data-id="' + r.id + '">编辑</button>' +
+                    '<button class="link-btn danger" data-action="del" data-id="' + r.id + '" data-name="' + FP.escape(r.member_name) + '的预约">删除</button>';
+            } else if (isCoach) {
+                if (r.status === 'booked') {
+                    actions = '<button class="link-btn" data-mark="checked" data-id="' + r.id + '">签到</button>';
+                } else if (r.status === 'checked') {
+                    actions = '<button class="link-btn" data-mark="finished" data-id="' + r.id + '">完成</button>';
+                } else {
+                    actions = '<span class="cell-muted">—</span>';
+                }
+            } else {
+                if (r.status === 'booked' || r.status === 'checked') {
+                    actions = '<button class="link-btn" data-cancel-id="' + r.id + '" data-course="' + FP.escape(r.course_name) + '">取消预约</button>';
+                } else {
+                    actions = '<span class="cell-muted">—</span>';
+                }
+            }
+            return '<tr>' + check +
+                '<td><span class="cell-strong">' + FP.escape(r.member_name) + '</span>' +
+                '<div class="cell-muted cell-num">' + FP.escape(r.member_phone) + '</div></td>' +
+                '<td>' + FP.escape(r.course_name) + '</td>' +
+                '<td class="cell-num cell-muted">' + FP.escape(r.booking_date) + '</td>' +
+                '<td><span class="tag tag-' + r.status + '">' + FP.escape(r.status_display) + '</span>' +
+                (r.cancel_reason ? '<div class="cell-muted" style="margin-top:4px">原因：' + FP.escape(r.cancel_reason) + '</div>' : '') +
+                '</td>' +
+                '<td class="cell-muted">' + FP.escape(r.created_by) + '</td>' +
+                '<td class="cell-muted cell-num">' + FP.escape(r.created_at) + '</td>' +
+                '<td class="cell-muted">' + (r.note ? FP.escape(r.note) : '—') + '</td>' +
+                '<td><div class="row-actions">' + actions + '</div></td>' +
+                '</tr>';
+        }
+
+        const ctl = FP.listController({
+            entity: '预约',
+            listUrl: '/booking/api/list/',
+            saveUrl: '/booking/api/save/',
+            deleteUrl: '/booking/api/delete/',
+            detailUrl: '/booking/api/detail/',
+            formEl: 'entity-form',
+            modalEl: 'form-modal',
+            titleEl: 'modal-title',
+            tbodyEl: 'rows',
+            pagerEl: 'pager',
+            emptyEl: 'empty-state',
+            countEl: 'total-count',
+            searchEl: 'kw',
+            buildRow: buildRow,
+            params: function () { return { status: statusFilter.value, coach: coachFilter ? coachFilter.value : '' }; },
+            beforeOpen: function (form, row) {
+                if (!row) {
+                    const coachSel = form.querySelector('[name="coach"]');
+                    if (coachSel) coachSel.value = '';
+                    applyCoachFilter();
+                    const dateInput = form.querySelector('[name="booking_date"]');
+                    if (dateInput && !dateInput.value) dateInput.value = new Date().toISOString().slice(0, 10);
+                }
+                syncCancelReason(form);
+            },
+            afterLoad: function () {
+                updateSelection();
+            }
+        });
+
+        // 状态切换时联动「取消原因」字段显隐
+        const formStatus = document.querySelector('#entity-form [name="status"]');
+        if (formStatus) {
+            formStatus.addEventListener('change', function () { syncCancelReason(formStatus.form); });
+        }
+        syncCancelReason(document.getElementById('entity-form'));
+
+        statusFilter.addEventListener('change', function () { ctl.load(1); });
+        if (coachFilter) {
+            coachFilter.addEventListener('change', function () { ctl.load(1); });
+        }
+
+        // 先选教练，再按教练过滤课程下拉
+        const COURSE_COACH = {{ course_coach|safe }};
+        const courseSel = document.querySelector('#entity-form [name="course"]');
+        const coachSel = document.querySelector('#entity-form [name="coach"]');
+        const baseCourseOptions = courseSel
+            ? Array.from(courseSel.options).map(function (o) { return { v: o.value, t: o.textContent }; })
+            : [];
+
+        function applyCoachFilter() {
+            if (!courseSel || !coachSel) return;
+            const coach = coachSel.value;
+            const current = courseSel.value;
+            courseSel.innerHTML = '';
+            baseCourseOptions.forEach(function (o) {
+                if (!o.v || !coach || String(COURSE_COACH[o.v]) === coach) {
+                    courseSel.add(new Option(o.t, o.v));
+                }
+            });
+            if (current && Array.from(courseSel.options).some(function (o) { return o.value === current; })) {
+                courseSel.value = current;
+            }
+        }
+
+        if (coachSel) {
+            coachSel.addEventListener('change', function () { applyCoachFilter(); });
+        }
+
+        function selectedIds() {
+            return Array.from(document.querySelectorAll('#rows .row-check:checked')).map(function (el) { return el.value; });
+        }
+
+        function updateSelection() {
+            const ids = selectedIds();
+            if (selCount) selCount.textContent = ids.length;
+            if (batchBar) batchBar.style.display = ids.length > 0 ? 'flex' : 'none';
+            if (checkAll) {
+                const all = document.querySelectorAll('#rows .row-check');
+                checkAll.checked = all.length > 0 && ids.length === all.length;
+            }
+        }
+
+        document.getElementById('rows').addEventListener('change', function (event) {
+            if (event.target.classList.contains('row-check')) updateSelection();
+        });
+
+        if (checkAll) {
+            checkAll.addEventListener('change', function () {
+                document.querySelectorAll('#rows .row-check').forEach(function (box) {
+                    box.checked = checkAll.checked;
+                });
+                updateSelection();
+            });
+        }
+
+        document.querySelector('[data-clear-select]') && document.querySelector('[data-clear-select]').addEventListener('click', function () {
+            document.querySelectorAll('#rows .row-check').forEach(function (box) { box.checked = false; });
+            updateSelection();
+        });
+
+        async function batchStatus(status, reason) {
+            const ids = selectedIds();
+            if (!ids.length) return;
+            const fd = new FormData();
+            ids.forEach(function (id) { fd.append('ids[]', id); });
+            fd.append('status', status);
+            if (reason) fd.append('reason', reason);
+            const res = await FP.request('/booking/api/batch-status/', { method: 'POST', data: fd });
+            if (res.status) {
+                FP.toast('已批量更新 ' + res.data.count + ' 条记录', 'ok');
+                ctl.load(1);
+            } else {
+                FP.toast(res.error || '批量更新失败', 'err');
+            }
+        }
+
+        function syncCancelReason(form) {
+            if (!form) return;
+            const status = form.querySelector('[name="status"]');
+            const reason = form.querySelector('[name="cancel_reason"]');
+            if (!status || !reason) return;
+            const field = reason.closest('.field');
+            if (!field) return;
+            const cancelled = status.value === 'cancelled';
+            field.style.display = cancelled ? '' : 'none';
+            if (!cancelled) reason.value = '';
+        }
+
+        document.querySelectorAll('[data-batch-status]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                if (btn.dataset.batchStatus === 'cancelled' && selectedIds().length) {
+                    document.getElementById('batch-cancel-reason').value = '';
+                    document.getElementById('batch-cancel-error').textContent = '';
+                    FP.openModal(document.getElementById('cancel-modal'));
+                    return;
+                }
+                batchStatus(btn.dataset.batchStatus);
+            });
+        });
+
+        document.getElementById('batch-cancel-ok').addEventListener('click', async function () {
+            const input = document.getElementById('batch-cancel-reason');
+            const tip = document.getElementById('batch-cancel-error');
+            const reason = input.value.trim();
+            if (!reason) {
+                tip.textContent = '请填写取消原因';
+                input.classList.add('invalid');
+                input.focus();
+                return;
+            }
+            await batchStatus('cancelled', reason);
+            FP.closeModal(document.getElementById('cancel-modal'));
+        });
+
+        document.querySelector('[data-batch-delete]') && document.querySelector('[data-batch-delete]').addEventListener('click', function () {
+            const ids = selectedIds();
+            if (!ids.length) return;
+            FP.confirm('批量删除', '确认删除选中的 ' + ids.length + ' 条预约记录？', async function () {
+                const fd = new FormData();
+                ids.forEach(function (id) { fd.append('ids[]', id); });
+                const res = await FP.request('/booking/api/batch-delete/', { method: 'POST', data: fd });
+                if (res.status) {
+                    FP.toast('已删除 ' + res.data.count + ' 条记录', 'ok');
+                    ctl.load(1);
+                } else {
+                    FP.toast(res.error || '批量删除失败', 'err');
+                    throw new Error(res.error);
+                }
+            });
+        });
+
+        // 教练：给自己的学员签到 / 完成
+        async function updateStatus(id, status) {
+            const fd = new FormData();
+            fd.append('id', id);
+            fd.append('status', status);
+            const res = await FP.request('/booking/api/status/', { method: 'POST', data: fd });
+            if (res.status) {
+                FP.toast('已标记为「' + res.data.status_display + '」', 'ok');
+                ctl.load(1);
+            } else {
+                FP.toast(res.error || '操作失败', 'err');
+            }
+        }
+
+        // 学员：取消自己的预约（弹窗填原因）
+        const cancelOneModal = document.getElementById('cancel-one-modal');
+        function openCancelOne(id, courseName) {
+            document.getElementById('cancel-one-id').value = id;
+            document.getElementById('cancel-one-reason').value = '';
+            document.getElementById('cancel-one-error').textContent = '';
+            document.getElementById('cancel-one-reason').classList.remove('invalid');
+            document.getElementById('cancel-one-sub').textContent =
+                '课程「' + courseName + '」取消后不可恢复，原因会写入记录';
+            FP.openModal(cancelOneModal);
+        }
+
+        document.getElementById('rows').addEventListener('click', function (event) {
+            const markBtn = event.target.closest('[data-mark]');
+            if (markBtn) {
+                updateStatus(markBtn.dataset.id, markBtn.dataset.mark);
+                return;
+            }
+            const cancelBtn = event.target.closest('[data-cancel-id]');
+            if (cancelBtn) {
+                openCancelOne(cancelBtn.dataset.cancelId, cancelBtn.dataset.course || '');
+            }
+        });
+
+        document.getElementById('cancel-one-ok').addEventListener('click', async function () {
+            const input = document.getElementById('cancel-one-reason');
+            const tip = document.getElementById('cancel-one-error');
+            const reason = input.value.trim();
+            if (!reason) {
+                tip.textContent = '请填写取消原因';
+                input.classList.add('invalid');
+                input.focus();
+                return;
+            }
+            const fd = new FormData();
+            fd.append('id', document.getElementById('cancel-one-id').value);
+            fd.append('status', 'cancelled');
+            fd.append('reason', reason);
+            const res = await FP.request('/booking/api/status/', { method: 'POST', data: fd });
+            if (res.status) {
+                FP.toast('已取消预约', 'ok');
+                FP.closeModal(cancelOneModal);
+                ctl.load(1);
+            } else {
+                tip.textContent = res.error || '取消失败';
+            }
+        });
+    })();
+</script>
+{% endblock %}
